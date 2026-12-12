@@ -67,7 +67,7 @@ class Kernel:
     # DO NOT rename or delete this method. DO NOT change its arguments.
     def new_process_arrived(self, new_process: PID, priority: int, process_type: str,
                         stack_memory_needed: int, heap_memory_needed: int) -> PID:
-    stack_base = self.allocate(stack_memory_needed)
+        stack_base = self.allocate(stack_memory_needed)
         if stack_base is None:
             return -1
         heap_base = None
@@ -188,46 +188,46 @@ class Kernel:
 
 
     def allocate(self, size: int):
-    best = None
-    for hole in self.free_holes:  # sorted by address, so strict < keeps lowest address on ties
-        if hole[1] >= size and (best is None or hole[1] < best[1]):
-            best = hole
-    if best is None:
-        return None
-    base = best[0]
-    best[0] += size
-    best[1] -= size
-    if best[1] == 0:
-        self.free_holes.remove(best)
-    return base
+        best = None
+        for hole in self.free_holes:  # sorted by address, so strict < keeps lowest address on ties
+            if hole[1] >= size and (best is None or hole[1] < best[1]):
+                best = hole
+        if best is None:
+            return None
+        base = best[0]
+        best[0] += size
+        best[1] -= size
+        if best[1] == 0:
+            self.free_holes.remove(best)
+        return base
 
-def free(self, base: int, size: int):
-    if size <= 0:
-        return
-    self.free_holes.append([base, size])
-    self.free_holes.sort(key=lambda h: h[0])
-    merged = []
-    for hole in self.free_holes:
-        if merged and merged[-1][0] + merged[-1][1] == hole[0]:
-            merged[-1][1] += hole[1]
-        else:
-            merged.append(hole)
-    self.free_holes = merged
+    def free(self, base: int, size: int):
+        if size <= 0:
+            return
+        self.free_holes.append([base, size])
+        self.free_holes.sort(key=lambda h: h[0])
+        merged = []
+        for hole in self.free_holes:
+            if merged and merged[-1][0] + merged[-1][1] == hole[0]:
+                merged[-1][1] += hole[1]
+            else:
+                merged.append(hole)
+        self.free_holes = merged
 
-def free_process_memory(self, pid: PID):
-    segments = self.mmu.segments.pop(pid, None)
-    if segments is None:
-        return
-    stack_base, stack_size, heap_base, heap_size = segments
-    self.free(stack_base, stack_size)
-    if heap_base is not None:
-        self.free(heap_base, heap_size)
-
-    # Block the running process and switch to the next one.
-    def block_running(self, waiting_list):
-        waiting_list.append(self.running)
-        self.running = self.idle_pcb   
-        return self.choose_next_process()
+    def free_process_memory(self, pid: PID):
+        segments = self.mmu.segments.pop(pid, None)
+        if segments is None:
+            return
+        stack_base, stack_size, heap_base, heap_size = segments
+        self.free(stack_base, stack_size)
+        if heap_base is not None:
+            self.free(heap_base, heap_size)
+    
+        # Block the running process and switch to the next one.
+        def block_running(self, waiting_list):
+            waiting_list.append(self.running)
+            self.running = self.idle_pcb   
+            return self.choose_next_process()
 
     # Pick which blocked process to release, based on the algorithm.
     def pick_waiter(self, waiting_list):
