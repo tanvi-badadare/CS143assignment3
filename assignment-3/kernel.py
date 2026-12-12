@@ -223,11 +223,11 @@ class Kernel:
         if heap_base is not None:
             self.free(heap_base, heap_size)
     
-        # Block the running process and switch to the next one.
-        def block_running(self, waiting_list):
-            waiting_list.append(self.running)
-            self.running = self.idle_pcb   
-            return self.choose_next_process()
+    # Block the running process and switch to the next one.
+    def block_running(self, waiting_list):
+        waiting_list.append(self.running)
+        self.running = self.idle_pcb   
+        return self.choose_next_process()
 
     # Pick which blocked process to release, based on the algorithm.
     def pick_waiter(self, waiting_list):
