@@ -6,6 +6,10 @@ from collections import deque
 
 # PID is just an integer, but it is used to make it clear when a integer is expected to be a valid PID.
 PID = int
+MB: int = 1024 * 1024
+KERNEL_RESERVED: int = 10 * MB
+STACK_TOP: int = 0xEFFFFFFF
+HEAP_BASE: int = 0x20000000
 
 # This class represents the PCB of processes.
 # It is only here for your convinience and can be modified however you see fit.
@@ -34,7 +38,13 @@ class Kernel:
     # logger is provided which allows you to include your own print statements in the
     #   output logs. These will not impact grading.
     # DO NOT rename or delete this method. DO NOT change its arguments.
-    def __init__(self, scheduling_algorithm: str, logger):
+    def __init__(self, scheduling_algorithm: str, logger, mmu: "MMU", memory_size: int):
+        self.mmu = mmu
+        self.logger = logger
+        self.memory_size = memory_size
+        self.free_holes = []   # [start, size], sorted by start
+        if memory_size > KERNEL_RESERVED:
+            self.free_holes.append([KERNEL_RESERVED, memory_size - KERNEL_RESERVED])
         self.scheduling_algorithm = scheduling_algorithm
         self.ready_queue = deque()
         self.waiting_queue = deque()
@@ -55,7 +65,19 @@ class Kernel:
     # This method is triggered every time a new process has arrived.
     # new_process is this process's PID.
     # DO NOT rename or delete this method. DO NOT change its arguments.
-    def new_process_arrived(self, new_process: PID, priority: int, process_type: str) -> PID:
+    def new_process_arrived(self, new_process: PID, priority: int, process_type: str,
+                        stack_memory_needed: int, heap_memory_needed: int) -> PID:
+    stack_base = self.allocate(stack_memory_needed)
+        if stack_base is None:
+            return -1
+        heap_base = None
+        if heap_memory_needed > 0:
+            heap_base = self.allocate(heap_memory_needed)
+            if heap_base is None:
+                self.free(stack_base, stack_memory_needed)
+                return -1
+        self.mmu.segments[new_process] = (stack_base, stack_memory_needed, heap_base, heap_memory_needed)
+    
         new_pcb = PCB(new_process, priority, process_type)
 
         if self.scheduling_algorithm == "Priority":
@@ -102,6 +124,7 @@ class Kernel:
     # This method is triggered every time the current process performs an exit syscall.
     # DO NOT rename or delete this method. DO NOT change its arguments.
     def syscall_exit(self) -> PID:
+        self.free_process_memory(self.running.pid)
         self.running = self.idle_pcb
         self.timer_ticks = 0
 
@@ -145,10 +168,7 @@ class Kernel:
                 self.running = self.idle_pcb
                 return self.running.pid
 
-            winning_process = max(
-                options,
-                key=lambda p: (p.priority, -p.pid)
-            )
+            winning_process = min(options, key=lambda p: (p.priority, p.pid))
 
             options.remove(winning_process)
             self.ready_queue = deque(options)
@@ -166,6 +186,43 @@ class Kernel:
 
         return self.running.pid
 
+
+    def allocate(self, size: int):
+    best = None
+    for hole in self.free_holes:  # sorted by address, so strict < keeps lowest address on ties
+        if hole[1] >= size and (best is None or hole[1] < best[1]):
+            best = hole
+    if best is None:
+        return None
+    base = best[0]
+    best[0] += size
+    best[1] -= size
+    if best[1] == 0:
+        self.free_holes.remove(best)
+    return base
+
+def free(self, base: int, size: int):
+    if size <= 0:
+        return
+    self.free_holes.append([base, size])
+    self.free_holes.sort(key=lambda h: h[0])
+    merged = []
+    for hole in self.free_holes:
+        if merged and merged[-1][0] + merged[-1][1] == hole[0]:
+            merged[-1][1] += hole[1]
+        else:
+            merged.append(hole)
+    self.free_holes = merged
+
+def free_process_memory(self, pid: PID):
+    segments = self.mmu.segments.pop(pid, None)
+    if segments is None:
+        return
+    stack_base, stack_size, heap_base, heap_size = segments
+    self.free(stack_base, stack_size)
+    if heap_base is not None:
+        self.free(heap_base, heap_size)
+
     # Block the running process and switch to the next one.
     def block_running(self, waiting_list):
         waiting_list.append(self.running)
@@ -175,7 +232,7 @@ class Kernel:
     # Pick which blocked process to release, based on the algorithm.
     def pick_waiter(self, waiting_list):
         if self.scheduling_algorithm == "Priority":
-            chosen = max(waiting_list, key=lambda p: (p.priority, -p.pid))
+            chosen = min(waiting_list, key=lambda p: (p.priority, p.pid))
         else:  # FCFS and RR: lowest PID
             chosen = min(waiting_list, key=lambda p: p.pid)
         waiting_list.remove(chosen)
@@ -301,3 +358,21 @@ class Kernel:
             return self.release(self.pick_waiter(waiting))  # lock passes to it; stays locked
         self.mutex_locked[mutex_id] = False
         return self.running.pid
+
+
+class MMU:
+    def __init__(self, logger):
+        self.logger = logger
+        self.segments = {}  # pid -> (stack_base, stack_size, heap_base or None, heap_size)
+
+    def translate(self, address: int, pid: PID) -> int | None:
+        segments = self.segments.get(pid)
+        if segments is None:
+            return None
+        stack_base, stack_size, heap_base, heap_size = segments
+        stack_bottom = STACK_TOP - stack_size + 1
+        if stack_size > 0 and stack_bottom <= address <= STACK_TOP:
+            return stack_base + (address - stack_bottom)
+        if heap_base is not None and HEAP_BASE <= address < HEAP_BASE + heap_size:
+            return heap_base + (address - HEAP_BASE)
+        return None
